@@ -372,7 +372,9 @@ export async function savePersistentData(matchState, leagueStandings, scheduleEv
     }
     if (!cleanStandings) {
         try {
-            const raw = getTeamStorageItem('standings', 'rfc14_standings');
+            const raw =
+                getTeamStorageItem('standings_v4', 'rfc14_standings_v4') ||
+                getTeamStorageItem('standings', 'rfc14_standings');
             if (raw) cleanStandings = JSON.parse(raw);
         } catch {}
     }
@@ -389,6 +391,7 @@ export async function savePersistentData(matchState, leagueStandings, scheduleEv
         setTeamStorageItem('match_state', cleanMatch);
     }
     if (cleanStandings) {
+        setTeamStorageItem('standings_v4', cleanStandings);
         setTeamStorageItem('standings', cleanStandings);
     }
     if (cleanSchedule) {

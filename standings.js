@@ -55,6 +55,22 @@ export function isOurTeamInStandings(teamName, explicitFlag = false) {
     return matchTokens.some(token => lower.includes(token) || token.includes(lower));
 }
 
+function escapeStandingsHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function compareByRank(a, b) {
+    const rankA = Number.isFinite(Number(a.rank)) && Number(a.rank) > 0 ? Number(a.rank) : Number.MAX_SAFE_INTEGER;
+    const rankB = Number.isFinite(Number(b.rank)) && Number(b.rank) > 0 ? Number(b.rank) : Number.MAX_SAFE_INTEGER;
+    if (rankA !== rankB) return rankA - rankB;
+    return (a._origIdx ?? 0) - (b._origIdx ?? 0);
+}
+
 export function normalizeStandingItem(team, idx = 0) {
     if (!team || typeof team !== 'object') {
         return {
@@ -72,13 +88,17 @@ export function normalizeStandingItem(team, idx = 0) {
     const t = Number(team.t ?? team.ties ?? team.d ?? team.draws ?? 0) || 0;
     const gf = Number(team.gf ?? team.goalsFor ?? 0) || 0;
     const ga = Number(team.ga ?? team.goalsAgainst ?? 0) || 0;
-    const gd = (team.gd !== undefined) ? Number(team.gd) || 0 : (gf - ga);
-    const pts = (team.pts !== undefined) ? Number(team.pts) || 0 : ((w * 3) + (t * 1));
+    const rawGd = (team.gd !== undefined && team.gd !== null && team.gd !== '') ? Number(team.gd) : NaN;
+    const gd = Number.isFinite(rawGd) ? rawGd : (gf - ga);
+    const rawPts = (team.pts !== undefined && team.pts !== null && team.pts !== '') ? Number(team.pts) : NaN;
+    const pts = Number.isFinite(rawPts) ? rawPts : ((w * 3) + (t * 1));
+    const rawRank = (team.rank !== undefined && team.rank !== null && team.rank !== '') ? Number(team.rank) : NaN;
+    const rank = Number.isFinite(rawRank) && rawRank > 0 ? rawRank : (idx + 1);
     const isUs = isOurTeamInStandings(teamName, Boolean(team.isUs));
 
     return {
         id: team.id || idx + 1,
-        rank: team.rank || idx + 1,
+        rank,
         name: teamName,
         team: teamName,
         gp, w, l, t, gf, ga, gd, pts, isUs
@@ -112,38 +132,39 @@ export let leagueStandings = (() => {
 
 export function updateLeagueStandings(newStandings) {
     if (Array.isArray(newStandings)) {
-        leagueStandings = newStandings.map((item, idx) => normalizeStandingItem(item, idx));
+        leagueStandings = newStandings
+            .map((item, idx) => ({ ...normalizeStandingItem(item, idx), _origIdx: idx }))
+            .sort(compareByRank)
+            .map(({ _origIdx, ...item }) => item);
+        try {
+            setTeamStorageItem('standings_v4', leagueStandings);
+            setTeamStorageItem('standings', leagueStandings);
+        } catch {}
     }
 }
 
 export function saveLeagueStandings(matchState, scheduleEvents) {
+    leagueStandings = leagueStandings
+        .map((item, idx) => ({ ...normalizeStandingItem(item, idx), _origIdx: idx }))
+        .sort(compareByRank)
+        .map(({ _origIdx, ...item }) => item);
+
     try {
         localStorage.setItem(getTeamStorageKey('standings_v4'), JSON.stringify(leagueStandings));
+        setTeamStorageItem('standings_v4', leagueStandings);
         setTeamStorageItem('standings', leagueStandings);
     } catch {}
-    if (matchState && scheduleEvents) {
-        savePersistentData(matchState, leagueStandings, scheduleEvents);
-    }
+    savePersistentData(matchState || null, leagueStandings, scheduleEvents || null);
 }
 
 export function getSortedStandings() {
     return [...leagueStandings]
-        .map((t, idx) => normalizeStandingItem(t, idx))
-        .sort((a, b) => {
-            const ptsA = (a.w * 3) + a.t;
-            const ptsB = (b.w * 3) + b.t;
-            if (ptsB !== ptsA) return ptsB - ptsA;
-            const gdA = a.gf - a.ga;
-            const gdB = b.gf - b.ga;
-            if (gdB !== gdA) return gdB - gdA;
-            return b.gf - a.gf;
-        })
-        .map((team, idx) => {
-            const gd = team.gf - team.ga;
+        .map((t, idx) => ({ ...normalizeStandingItem(t, idx), _origIdx: idx }))
+        .sort(compareByRank)
+        .map(({ _origIdx, ...team }) => {
+            const gd = Number.isFinite(Number(team.gd)) ? Number(team.gd) : (team.gf - team.ga);
             return {
                 ...team,
-                rank: idx + 1,
-                pts: (team.w * 3) + team.t,
                 gd,
                 gdDisplay: gd > 0 ? `+${gd}` : `${gd}`
             };
@@ -183,15 +204,14 @@ export function getOpponentStanding(opponentName) {
     if (idx === -1) return null;
     const team = sorted[idx];
     const gp = team.gp !== undefined ? team.gp : (team.w + team.l + team.t);
-    const pts = (team.w * 3) + team.t;
-    const gd = team.gf - team.ga;
+    const gd = Number.isFinite(Number(team.gd)) ? Number(team.gd) : (team.gf - team.ga);
     const gdDisplay = gd > 0 ? `+${gd}` : `${gd}`;
 
     return {
         ...team,
-        rank: idx + 1,
+        rank: team.rank,
         gp,
-        pts,
+        pts: team.pts,
         gd,
         gdDisplay,
         name: team.name || team.team
@@ -214,7 +234,7 @@ export function renderStandings(isCoachMode) {
         tbody.innerHTML = `
             <tr>
                 <td colspan="10" class="py-8 px-4 text-center text-xs text-zinc-400">
-                    No league standings recorded yet for <strong class="text-white">${activeConfig.name}</strong> (${activeConfig.division}).
+                    No league standings recorded yet for <strong class="text-white">${escapeStandingsHtml(activeConfig.name)}</strong> (${escapeStandingsHtml(activeConfig.division)}).
                     ${isCoachMode ? ' Click <strong>Edit Standings</strong> to paste or enter your division table.' : ''}
                 </td>
             </tr>
@@ -239,7 +259,7 @@ export function renderStandings(isCoachMode) {
                         ${isOurTeam 
                             ? `<span class="w-2 h-2 rounded-full bg-blue-400 ring-4 ring-blue-500/20"></span>` 
                             : `<span class="w-1.5 h-1.5 rounded-full bg-zinc-600"></span>`}
-                        <span class="${isOurTeam ? 'text-white font-black' : 'text-zinc-200 font-semibold'}">${teamName}</span>
+                        <span class="${isOurTeam ? 'text-white font-black' : 'text-zinc-200 font-semibold'}">${escapeStandingsHtml(teamName)}</span>
                         ${isOurTeam ? `<span class="text-[9px] uppercase px-1.5 py-0.5 rounded bg-blue-900 border border-blue-500/40 text-blue-200 font-bold">Our Team</span>` : ''}
                     </div>
                 </td>
@@ -264,13 +284,23 @@ export function openEditStandingsModal() {
     const container = document.getElementById('edit-standings-list');
     if (!modal || !container) return;
 
+    leagueStandings = leagueStandings
+        .map((item, idx) => ({ ...normalizeStandingItem(item, idx), _origIdx: idx }))
+        .sort(compareByRank)
+        .map(({ _origIdx, ...item }) => item);
+
     container.innerHTML = leagueStandings.map((team, idx) => `
         <div class="p-3 bg-zinc-950 border border-zinc-800 rounded-xl space-y-2">
-            <div class="flex items-center justify-between">
-                <input type="text" value="${team.team}" data-idx="${idx}" data-field="team" class="bg-zinc-900 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg border border-zinc-700 w-2/3 focus:outline-none focus:border-blue-500">
-                <button type="button" onclick="window.deleteStandingsTeam(${idx})" class="text-rose-400 hover:text-rose-300 text-xs font-semibold px-2 py-1">Delete</button>
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 flex-1 min-w-0">
+                    <div class="w-14 flex-shrink-0">
+                        <input type="number" min="1" value="${team.rank}" data-idx="${idx}" data-field="rank" title="Rank" aria-label="Rank" class="w-full bg-zinc-900 text-amber-400 font-black font-mono text-xs px-2 py-1.5 rounded-lg border border-zinc-700 text-center focus:outline-none focus:border-amber-500">
+                    </div>
+                    <input type="text" value="${escapeStandingsHtml(team.team)}" data-idx="${idx}" data-field="team" class="bg-zinc-900 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg border border-zinc-700 flex-1 min-w-0 focus:outline-none focus:border-blue-500">
+                </div>
+                <button type="button" onclick="window.deleteStandingsTeam(${idx})" class="text-rose-400 hover:text-rose-300 text-xs font-semibold px-2 py-1 flex-shrink-0">Delete</button>
             </div>
-            <div class="grid grid-cols-7 gap-1 text-center text-[10px]">
+            <div class="grid grid-cols-8 gap-1 text-center text-[10px]">
                 <div>
                     <label class="block text-zinc-500 font-bold">GP</label>
                     <input type="number" value="${team.gp}" data-idx="${idx}" data-field="gp" class="w-full bg-zinc-900 border border-zinc-700 rounded px-1 py-1 text-center text-white text-xs">
@@ -296,6 +326,10 @@ export function openEditStandingsModal() {
                     <input type="number" value="${team.ga}" data-idx="${idx}" data-field="ga" class="w-full bg-zinc-900 border border-zinc-700 rounded px-1 py-1 text-center text-white text-xs">
                 </div>
                 <div>
+                    <label class="block text-zinc-400 font-bold">GD</label>
+                    <input type="number" value="${team.gd}" data-idx="${idx}" data-field="gd" class="w-full bg-zinc-900 border border-zinc-700 rounded px-1 py-1 text-center text-white text-xs">
+                </div>
+                <div>
                     <label class="block text-amber-400 font-bold">PTS</label>
                     <input type="number" value="${team.pts}" data-idx="${idx}" data-field="pts" class="w-full bg-zinc-900 border border-zinc-700 rounded px-1 py-1 text-center text-white text-xs font-bold">
                 </div>
@@ -312,8 +346,10 @@ export function closeEditStandingsModal() {
 }
 
 export function addStandingsTeam() {
+    const nextRank = leagueStandings.reduce((max, t) => Math.max(max, Number(t.rank) || 0), 0) + 1;
     leagueStandings.push({
-        rank: leagueStandings.length + 1,
+        rank: nextRank,
+        name: "New CMSA Team",
         team: "New CMSA Team",
         gp: 0, w: 0, l: 0, t: 0, gf: 0, ga: 0, gd: 0, pts: 0
     });
@@ -335,23 +371,22 @@ export function saveEditedStandings(matchState, scheduleEvents, onUpdate) {
         const field = inp.getAttribute('data-field');
         if (leagueStandings[idx]) {
             if (field === 'team') {
-                leagueStandings[idx].team = inp.value.trim() || leagueStandings[idx].team;
+                const updatedName = inp.value.trim() || leagueStandings[idx].team;
+                leagueStandings[idx].team = updatedName;
+                leagueStandings[idx].name = updatedName;
+                leagueStandings[idx].isUs = isOurTeamInStandings(updatedName, false);
+            } else if (field === 'rank') {
+                const parsedRank = parseInt(inp.value, 10);
+                leagueStandings[idx].rank = Number.isFinite(parsedRank) && parsedRank > 0 ? parsedRank : (idx + 1);
             } else {
-                leagueStandings[idx][field] = parseInt(inp.value, 10) || 0;
+                const parsedNum = parseInt(inp.value, 10);
+                leagueStandings[idx][field] = Number.isFinite(parsedNum) ? parsedNum : 0;
             }
         }
     });
 
-    // Recompute GD
-    leagueStandings.forEach(t => {
-        t.gd = (t.gf || 0) - (t.ga || 0);
-        if (!t.pts && (t.w || t.t)) {
-            t.pts = (t.w * 3) + (t.t * 1);
-        }
-    });
-
     closeEditStandingsModal();
-    savePersistentData(matchState, leagueStandings, scheduleEvents);
+    saveLeagueStandings(matchState, scheduleEvents);
     if (typeof onUpdate === 'function') onUpdate();
 }
 
@@ -363,10 +398,15 @@ export function renderPendingStandingsPreview(teams, sourceLabel = 'Extracted Ta
     const applyBtn = document.getElementById('btn-apply-ai-standings');
     const statusEl = document.getElementById('ai-scanner-status');
 
+    const sortedTeams = [...teams]
+        .map((t, idx) => ({ ...normalizeStandingItem(t, idx), _origIdx: idx }))
+        .sort(compareByRank)
+        .map(({ _origIdx, ...t }) => t);
+
     if (statusEl) {
         statusEl.innerHTML = `
             <div class="text-xs text-emerald-400 font-bold flex items-center space-x-1.5 py-1">
-                <span>✓</span> <span>Successfully loaded ${teams.length} teams from ${sourceLabel}!</span>
+                <span>✓</span> <span>Successfully loaded ${sortedTeams.length} teams from ${escapeStandingsHtml(sourceLabel)}!</span>
             </div>
         `;
     }
@@ -376,8 +416,8 @@ export function renderPendingStandingsPreview(teams, sourceLabel = 'Extracted Ta
         previewContainer.innerHTML = `
             <div class="p-3 bg-zinc-950 border border-emerald-500/40 rounded-xl space-y-2 max-h-60 overflow-y-auto">
                 <div class="flex items-center justify-between border-b border-zinc-800 pb-1.5">
-                    <span class="text-xs font-bold text-emerald-400">Preview: ${teams.length} Teams (${sourceLabel})</span>
-                    <span class="text-[10px] text-zinc-400">Click "Apply Scanned Table" below to save</span>
+                    <span class="text-xs font-bold text-emerald-400">Preview: ${sortedTeams.length} Teams (${escapeStandingsHtml(sourceLabel)})</span>
+                    <span class="text-[10px] text-zinc-400">Sorted by Rank column • Click "Apply" below to save</span>
                 </div>
                 <table class="w-full text-left text-[11px]">
                     <thead>
@@ -395,12 +435,12 @@ export function renderPendingStandingsPreview(teams, sourceLabel = 'Extracted Ta
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-zinc-900">
-                        ${teams.map(t => {
+                        ${sortedTeams.map(t => {
                             const isOurTeam = isOurTeamInStandings(t.team || t.name, Boolean(t.isUs));
                             return `
                             <tr class="${isOurTeam ? 'bg-blue-950/60 font-bold text-blue-200' : 'text-zinc-300'}">
-                                <td class="py-1 px-1 text-zinc-500">${t.rank}</td>
-                                <td class="py-1 px-1 font-semibold truncate max-w-[150px]">${t.team}</td>
+                                <td class="py-1 px-1 text-zinc-500 font-bold">${t.rank}</td>
+                                <td class="py-1 px-1 font-semibold truncate max-w-[150px]">${escapeStandingsHtml(t.team)}</td>
                                 <td class="py-1 px-1 text-center font-mono text-zinc-300">${t.gp}</td>
                                 <td class="py-1 px-1 text-center font-mono text-emerald-400">${t.w}</td>
                                 <td class="py-1 px-1 text-center font-mono text-amber-400">${t.t}</td>
@@ -426,59 +466,186 @@ export function renderPendingStandingsPreview(teams, sourceLabel = 'Extracted Ta
     }
 }
 
+function detectHeaderColumnOrder(headerLine) {
+    const tokens = headerLine
+        .split(/[\t,|]+|\s+/)
+        .map(t => t.trim().toLowerCase().replace(/[^a-z0-9#+\-]/g, ''))
+        .filter(Boolean);
+
+    const statCols = [];
+    for (const tok of tokens) {
+        if (tok === 'gp' || tok === 'played' || tok === 'games') statCols.push('gp');
+        else if (tok === 'w' || tok === 'win' || tok === 'wins') statCols.push('w');
+        else if (tok === 't' || tok === 'tie' || tok === 'ties' || tok === 'd' || tok === 'draw' || tok === 'draws') statCols.push('t');
+        else if (tok === 'l' || tok === 'loss' || tok === 'losses') statCols.push('l');
+        else if (tok === 'pts' || tok === 'pt' || tok === 'points' || tok === 'point') statCols.push('pts');
+        else if (tok === 'gf' || tok === 'goalsfor') statCols.push('gf');
+        else if (tok === 'ga' || tok === 'goalsagainst') statCols.push('ga');
+        else if (tok === 'gd' || tok === 'diff' || tok === '+-' || tok === 'goaldiff') statCols.push('gd');
+    }
+
+    return statCols.length >= 4 ? statCols : null;
+}
+
+function mapStandingNumbers(nums, headerOrder = null) {
+    if (Array.isArray(headerOrder) && headerOrder.length >= 4 && nums.length >= headerOrder.length) {
+        const mapped = { gp: 0, w: 0, t: 0, l: 0, pts: undefined, gf: 0, ga: 0, gd: undefined };
+        headerOrder.forEach((col, i) => {
+            if (nums[i] !== undefined && Number.isFinite(nums[i])) {
+                mapped[col] = nums[i];
+            }
+        });
+        if (mapped.gd === undefined) mapped.gd = mapped.gf - mapped.ga;
+        if (mapped.pts === undefined) mapped.pts = (mapped.w * 3) + mapped.t;
+        return mapped;
+    }
+
+    // Default CMSA column order: GP, W, T, L, PTS, GF, GA, GD
+    // Auto-detect alternate order GP, W, T, L, GF, GA, GD, PTS when PTS is clearly the 8th stat
+    if (nums.length >= 8) {
+        const gp = nums[0] || 0;
+        const w = nums[1] || 0;
+        const t = nums[2] || 0;
+        const l = nums[3] || 0;
+        const expectedPts = (w * 3) + t;
+        const looksLikePtsLast =
+            nums[4] !== expectedPts &&
+            nums[7] === expectedPts &&
+            (nums[4] - nums[5] === nums[6]);
+
+        if (looksLikePtsLast) {
+            return { gp, w, t, l, gf: nums[4] || 0, ga: nums[5] || 0, gd: nums[6] || 0, pts: nums[7] || 0 };
+        }
+        return { gp, w, t, l, pts: nums[4] || 0, gf: nums[5] || 0, ga: nums[6] || 0, gd: nums[7] || 0 };
+    }
+
+    if (nums.length === 7) {
+        const gp = nums[0] || 0, w = nums[1] || 0, t = nums[2] || 0, l = nums[3] || 0;
+        const pts = nums[4] || 0, gf = nums[5] || 0, ga = nums[6] || 0;
+        return { gp, w, t, l, pts, gf, ga, gd: gf - ga };
+    }
+
+    if (nums.length === 6) {
+        const gp = nums[0] || 0, w = nums[1] || 0, t = nums[2] || 0, l = nums[3] || 0;
+        const expectedPts = (w * 3) + t;
+        if (nums[4] !== expectedPts && nums[5] === expectedPts) {
+            return { gp, w, t, l, gf: 0, ga: 0, gd: nums[4] || 0, pts: nums[5] || 0 };
+        }
+        return { gp, w, t, l, pts: nums[4] || 0, gf: 0, ga: 0, gd: nums[5] || 0 };
+    }
+
+    const gp = nums[0] || 0, w = nums[1] || 0, t = nums[2] || 0, l = nums[3] || 0;
+    const pts = nums[4] !== undefined ? nums[4] : ((w * 3) + t);
+    return { gp, w, t, l, pts, gf: 0, ga: 0, gd: 0 };
+}
+
 export function parseCmsaTextTable(rawText) {
     if (!rawText || !rawText.trim()) return [];
     const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const parsedTeams = [];
+    let headerOrder = null;
 
     for (const rawLine of lines) {
-        let line = rawLine;
-        // Ignore table header lines
-        if (/^(rank|team|club|gp|played|pts|points|w|wins|t|ties|l|losses|gf|ga|gd)/i.test(line)) {
+        // Detect and capture table header lines (e.g., "Rank  Team  GP  W  T  L  PTS  GF  GA  GD")
+        if (/^(#|rank|pos|position|pl|place|standing|team|club|gp|played|pts|points|w|wins|t|ties|l|losses|gf|ga|gd)\b/i.test(rawLine) || /^#[\s\t,]+/i.test(rawLine)) {
+            const detected = detectHeaderColumnOrder(rawLine);
+            if (detected) headerOrder = detected;
             continue;
         }
 
-        // Strip common leading ranking numbers: "1." or "1\t" or "1 "
+        // 1. Try tab-separated (direct HTML/spreadsheet table copy)
+        if (rawLine.includes('\t')) {
+            const cells = rawLine.split(/\t+/).map(p => p.trim()).filter(Boolean);
+            if (cells.length >= 6) {
+                let rank = null;
+                let startIdx = 0;
+                const firstRankMatch = cells[0].match(/^#?(\d+)(?:st|nd|rd|th)?[.)]?$/i);
+                if (firstRankMatch) {
+                    rank = parseInt(firstRankMatch[1], 10);
+                    startIdx = 1;
+                }
+                const remaining = cells.slice(startIdx);
+                if (remaining.length >= 6) {
+                    const teamName = remaining[0];
+                    const statCells = remaining.slice(1).filter(c => /^[+-]?\d+$/.test(c));
+                    if (teamName && statCells.length >= 5) {
+                        const nums = statCells.map(n => parseInt(n, 10));
+                        const stats = mapStandingNumbers(nums, headerOrder);
+                        const isUs = isOurTeamInStandings(teamName, false);
+                        parsedTeams.push({
+                            ...normalizeStandingItem({
+                                rank: rank || (parsedTeams.length + 1),
+                                team: teamName,
+                                name: teamName,
+                                ...stats,
+                                isUs
+                            }, parsedTeams.length),
+                            _origIdx: parsedTeams.length
+                        });
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // 2. Try comma-separated CSV rows
+        if (rawLine.includes(',')) {
+            const cells = rawLine.split(',').map(p => p.trim()).filter(Boolean);
+            if (cells.length >= 6) {
+                let rank = null;
+                let startIdx = 0;
+                const firstRankMatch = cells[0].match(/^#?(\d+)(?:st|nd|rd|th)?[.)]?$/i);
+                if (firstRankMatch) {
+                    rank = parseInt(firstRankMatch[1], 10);
+                    startIdx = 1;
+                }
+                const remaining = cells.slice(startIdx);
+                if (remaining.length >= 6) {
+                    const teamName = remaining[0];
+                    const statCells = remaining.slice(1).filter(c => /^[+-]?\d+$/.test(c));
+                    if (teamName && statCells.length >= 5) {
+                        const nums = statCells.map(n => parseInt(n, 10));
+                        const stats = mapStandingNumbers(nums, headerOrder);
+                        const isUs = isOurTeamInStandings(teamName, false);
+                        parsedTeams.push({
+                            ...normalizeStandingItem({
+                                rank: rank || (parsedTeams.length + 1),
+                                team: teamName,
+                                name: teamName,
+                                ...stats,
+                                isUs
+                            }, parsedTeams.length),
+                            _origIdx: parsedTeams.length
+                        });
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // 3. Space-separated fallback: strip leading rank column ("1.", "1 ", "#1 ", "1st ")
+        let line = rawLine;
         let rank = null;
-        const rankMatch = line.match(/^(\d+)[\.\s\t]+/);
+        const rankMatch = line.match(/^#?(\d+)(?:st|nd|rd|th)?[.):\s]+/i);
         if (rankMatch) {
             rank = parseInt(rankMatch[1], 10);
             line = line.slice(rankMatch[0].length).trim();
         }
 
-        // Try tab-separated tokens first
-        const tabParts = line.split(/[\t]+/).map(p => p.trim()).filter(Boolean);
-        if (tabParts.length >= 6) {
-            const teamName = tabParts[0];
-            const numParts = tabParts.slice(1).map(n => parseInt(n, 10));
-            if (numParts.length >= 5 && !isNaN(numParts[0])) {
-                const gp = numParts[0] || 0;
-                const w = numParts[1] || 0;
-                const t = numParts[2] || 0;
-                const l = numParts[3] || 0;
-                const pts = numParts[4] || 0;
-                const gf = numParts[5] !== undefined ? numParts[5] : 0;
-                const ga = numParts[6] !== undefined ? numParts[6] : 0;
-                const gd = numParts[7] !== undefined ? numParts[7] : (gf - ga);
-                const isUs = isOurTeamInStandings(teamName, false);
-                parsedTeams.push(normalizeStandingItem({
-                    rank: rank || (parsedTeams.length + 1),
-                    team: teamName,
-                    name: teamName,
-                    gp, w, t, l, pts, gf, ga, gd, isUs
-                }, parsedTeams.length));
-                continue;
-            }
-        }
-
-        // Try space-separated tokens
         const tokens = line.split(/\s+/);
         if (tokens.length < 6) continue;
 
         let statCount = 0;
-        if (tokens.length >= 9 && tokens.slice(-8).every(t => /^-?\d+$/.test(t))) {
+        const expectedCount = headerOrder ? headerOrder.length : 0;
+        if (expectedCount >= 5 && tokens.length >= expectedCount + 1 && tokens.slice(-expectedCount).every(t => /^[+-]?\d+$/.test(t))) {
+            statCount = expectedCount;
+        } else if (tokens.length >= 9 && tokens.slice(-8).every(t => /^[+-]?\d+$/.test(t))) {
             statCount = 8;
-        } else if (tokens.length >= 6 && tokens.slice(-5).every(t => /^-?\d+$/.test(t))) {
+        } else if (tokens.length >= 8 && tokens.slice(-7).every(t => /^[+-]?\d+$/.test(t))) {
+            statCount = 7;
+        } else if (tokens.length >= 7 && tokens.slice(-6).every(t => /^[+-]?\d+$/.test(t))) {
+            statCount = 6;
+        } else if (tokens.length >= 6 && tokens.slice(-5).every(t => /^[+-]?\d+$/.test(t))) {
             statCount = 5;
         }
         if (!statCount) continue;
@@ -486,25 +653,24 @@ export function parseCmsaTextTable(rawText) {
         const teamName = tokens.slice(0, tokens.length - statCount).join(' ').trim();
         if (!teamName) continue;
         const nums = tokens.slice(-statCount).map(n => parseInt(n, 10));
-
-        const gp = nums[0] || 0;
-        const w = nums[1] || 0;
-        const t = nums[2] || 0;
-        const l = nums[3] || 0;
-        const pts = nums[4] || 0;
-        const gf = statCount === 8 ? nums[5] : 0;
-        const ga = statCount === 8 ? nums[6] : 0;
-        const gd = statCount === 8 ? nums[7] : (gf - ga);
+        const stats = mapStandingNumbers(nums, headerOrder);
         const isUs = isOurTeamInStandings(teamName, false);
 
-        parsedTeams.push(normalizeStandingItem({
-            rank: rank || (parsedTeams.length + 1),
-            team: teamName,
-            name: teamName,
-            gp, w, t, l, pts, gf, ga, gd, isUs
-        }, parsedTeams.length));
+        parsedTeams.push({
+            ...normalizeStandingItem({
+                rank: rank || (parsedTeams.length + 1),
+                team: teamName,
+                name: teamName,
+                ...stats,
+                isUs
+            }, parsedTeams.length),
+            _origIdx: parsedTeams.length
+        });
     }
-    return parsedTeams;
+
+    return parsedTeams
+        .sort(compareByRank)
+        .map(({ _origIdx, ...item }) => item);
 }
 
 export function handlePasteStandingsText() {
@@ -632,11 +798,11 @@ export async function handleStandingsScreenshotUpload(event) {
 
 export function confirmApplyAiStandings(matchState, scheduleEvents, onUpdate) {
     if (pendingScannedStandings && pendingScannedStandings.length > 0) {
-        leagueStandings = pendingScannedStandings.map((t, idx) => normalizeStandingItem(t, idx));
+        leagueStandings = pendingScannedStandings
+            .map((t, idx) => ({ ...normalizeStandingItem(t, idx), _origIdx: idx }))
+            .sort(compareByRank)
+            .map(({ _origIdx, ...t }) => t);
         saveLeagueStandings(matchState, scheduleEvents);
-        if (matchState && scheduleEvents) {
-            savePersistentData(matchState, leagueStandings, scheduleEvents);
-        }
         pendingScannedStandings = null;
         closeEditStandingsModal();
         if (typeof onUpdate === 'function') onUpdate();
