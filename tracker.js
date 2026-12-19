@@ -414,8 +414,136 @@ const ALBION14_PAST_MATCHES_SEED = [
     }
 ];
 
+// Recovered Rockies Alliance 11 matches from CMSA official scoresheet (#5181, #5182) and Dec 11 Live Tracker log
+export const ALLIANCE11_RECOVERED_MATCHES = [
+    {
+        recoveryKey: "alliance11_2026_12_11_blizzard",
+        matchTerms: { opponent: "blizzard", dates: ["dec 11"] },
+        match: {
+            id: 5182,
+            gameNumber: 5182,
+            opponent: "Blizzard United 10/11 Girls",
+            isHome: false,
+            date: "Dec 11, 2026",
+            scoreUs: 1,
+            scoreThem: 2,
+            motmJersey: null,
+            motmName: "Unassigned",
+            events: [
+                {
+                    id: 518203,
+                    time: "44:48",
+                    type: "opp_goal",
+                    oppName: "Blizzard United 10/11 Girls",
+                    note: "CMSA Game #5182",
+                    video: ""
+                },
+                {
+                    id: 518202,
+                    time: "35:06",
+                    type: "opp_goal",
+                    oppName: "Blizzard United 10/11 Girls",
+                    note: "CMSA Game #5182",
+                    video: ""
+                },
+                {
+                    id: 518201,
+                    time: "08:12",
+                    type: "goal",
+                    scorerJersey: 26,
+                    scorerName: "Simone",
+                    assistJersey: null,
+                    assistName: null,
+                    finish: "Right Foot",
+                    phase: "Open Play",
+                    tag: "Right Foot",
+                    video: ""
+                }
+            ],
+            stats: {
+                shotsUs: 1,
+                shotsThem: 2,
+                sotUs: 1,
+                sotThem: 2,
+                savesUs: 0,
+                savesThem: 0,
+                cornersUs: 0,
+                cornersThem: 0
+            }
+        }
+    },
+    {
+        recoveryKey: "alliance11_2026_12_04_rangers",
+        matchTerms: { opponent: "rangers", dates: ["dec 4", "dec 04"] },
+        match: {
+            id: 5181,
+            gameNumber: 5181,
+            opponent: "Rangers W Athletics 10/11",
+            isHome: true,
+            date: "Dec 4, 2026",
+            scoreUs: 0,
+            scoreThem: 5,
+            motmJersey: null,
+            motmName: "Unassigned",
+            events: [
+                {
+                    id: 518105,
+                    time: "FT",
+                    type: "opp_goal",
+                    oppName: "Rangers W Athletics 10/11",
+                    note: "CMSA Game #5181",
+                    video: ""
+                },
+                {
+                    id: 518104,
+                    time: "FT",
+                    type: "opp_goal",
+                    oppName: "Rangers W Athletics 10/11",
+                    note: "CMSA Game #5181",
+                    video: ""
+                },
+                {
+                    id: 518103,
+                    time: "FT",
+                    type: "opp_goal",
+                    oppName: "Rangers W Athletics 10/11",
+                    note: "CMSA Game #5181",
+                    video: ""
+                },
+                {
+                    id: 518102,
+                    time: "FT",
+                    type: "opp_goal",
+                    oppName: "Rangers W Athletics 10/11",
+                    note: "CMSA Game #5181",
+                    video: ""
+                },
+                {
+                    id: 518101,
+                    time: "FT",
+                    type: "opp_goal",
+                    oppName: "Rangers W Athletics 10/11",
+                    note: "CMSA Game #5181",
+                    video: ""
+                }
+            ],
+            stats: {
+                shotsUs: 0,
+                shotsThem: 5,
+                sotUs: 0,
+                sotThem: 5,
+                savesUs: 0,
+                savesThem: 0,
+                cornersUs: 0,
+                cornersThem: 0
+            }
+        }
+    }
+];
+
 // Official Alliance 11 CMSA 2026-2027 Indoor Season Completed Fixtures (newest first)
 export const ALLIANCE11_PAST_MATCHES_SEED = [
+    ...ALLIANCE11_RECOVERED_MATCHES.map(entry => entry.match),
     {
         id: 5177,
         gameNumber: 5177,
@@ -735,7 +863,12 @@ function getMatchById(matchId) {
 
 let needsInitialHistoryCloudSync = false;
 let hasSyncedSeededHistoryToFirestore = false;
-let hasPushedAlbion14RecoveryToFirestore = false;
+let hasPushedTeamRecoveryToFirestore = false;
+
+const TEAM_RECOVERED_MATCHES = {
+    albion14: ALBION14_RECOVERED_MATCHES,
+    alliance11: ALLIANCE11_RECOVERED_MATCHES
+};
 
 function parseHistoryMatchTimestamp(match) {
     if (!match || typeof match !== 'object') return 0;
@@ -747,8 +880,9 @@ function parseHistoryMatchTimestamp(match) {
     return Number(match.id) || 0;
 }
 
-function mergeRecoveredAlbion14Matches(state) {
-    if (CURRENT_TEAM_ID !== 'albion14' || !state || typeof state !== 'object') {
+function mergeRecoveredTeamMatches(state) {
+    const recoveredEntries = TEAM_RECOVERED_MATCHES[CURRENT_TEAM_ID];
+    if (!recoveredEntries || !state || typeof state !== 'object') {
         return false;
     }
     if (!Array.isArray(state.history)) {
@@ -758,15 +892,20 @@ function mergeRecoveredAlbion14Matches(state) {
     let changed = false;
     let insertedAny = false;
 
-    ALBION14_RECOVERED_MATCHES.forEach(entry => {
+    recoveredEntries.forEach(entry => {
         if (existingKeys.has(entry.recoveryKey)) return;
+
+        const dateTerms = Array.isArray(entry.matchTerms?.dates)
+            ? entry.matchTerms.dates
+            : (entry.matchTerms?.date ? [entry.matchTerms.date] : []);
 
         const alreadyPresent = state.history.some(m => {
             if (!m || typeof m !== 'object') return false;
             if (m.id === entry.match.id) return true;
+            if (entry.match.gameNumber && Number(m.gameNumber) === Number(entry.match.gameNumber)) return true;
             const opp = String(m.opponent || '').toLowerCase();
             const dt = String(m.date || '').toLowerCase();
-            return opp.includes(entry.matchTerms.opponent) && dt.includes(entry.matchTerms.date);
+            return opp.includes(entry.matchTerms.opponent) && dateTerms.some(d => dt.includes(d));
         });
 
         if (!alreadyPresent) {
@@ -850,7 +989,7 @@ export let matchState = (() => {
         state.guestPlayers = [];
     }
     ensureStatsObj(state);
-    mergeRecoveredAlbion14Matches(state);
+    mergeRecoveredTeamMatches(state);
     migratePlayerNames(state);
     try {
         localStorage.setItem(getTeamStorageKey('match_state'), JSON.stringify(state));
@@ -878,6 +1017,7 @@ export function syncInitialMatchHistoryIfNeeded() {
     if (!Array.isArray(matchState.history) || matchState.history.length === 0) {
         matchState.history = [...ALLIANCE11_PAST_MATCHES_SEED.map(m => JSON.parse(JSON.stringify(m)))];
     }
+    mergeRecoveredTeamMatches(matchState);
     hasSyncedSeededHistoryToFirestore = true;
     needsInitialHistoryCloudSync = false;
     saveMatchStateToFirestore();
@@ -898,13 +1038,7 @@ export function updateMatchState(newState) {
     matchState = migratePlayerNames({ ...matchState, ...newState, recoveredMatchIds: incomingRecoveredIds });
     ensureStatsObj(matchState);
 
-    if (CURRENT_TEAM_ID === 'albion14') {
-        const recoveredChanged = mergeRecoveredAlbion14Matches(matchState);
-        if (recoveredChanged && !hasPushedAlbion14RecoveryToFirestore) {
-            hasPushedAlbion14RecoveryToFirestore = true;
-            saveMatchStateToFirestore();
-        }
-    }
+    let shouldSaveToFirestore = false;
 
     if (
         CURRENT_TEAM_ID === 'alliance11' &&
@@ -914,8 +1048,20 @@ export function updateMatchState(newState) {
         if (!hasSyncedSeededHistoryToFirestore) {
             hasSyncedSeededHistoryToFirestore = true;
             needsInitialHistoryCloudSync = false;
-            saveMatchStateToFirestore();
+            shouldSaveToFirestore = true;
         }
+    }
+
+    if (TEAM_RECOVERED_MATCHES[CURRENT_TEAM_ID]) {
+        const recoveredChanged = mergeRecoveredTeamMatches(matchState);
+        if (recoveredChanged && !hasPushedTeamRecoveryToFirestore) {
+            hasPushedTeamRecoveryToFirestore = true;
+            shouldSaveToFirestore = true;
+        }
+    }
+
+    if (shouldSaveToFirestore) {
+        saveMatchStateToFirestore();
     }
 }
 
