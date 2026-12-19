@@ -8,7 +8,225 @@ import {
     setTeamStorageItem
 } from './tenant.js';
 
+// Recovered Rockies Albion 14 matches from Coach Kevin's Nov 28 report and Dec 12 Live Tracker log
+export const ALBION14_RECOVERED_MATCHES = [
+    {
+        recoveryKey: "albion14_2026_12_12_musc_storm",
+        matchTerms: { opponent: "musc storm", date: "dec 12" },
+        match: {
+            id: 1797033600000,
+            opponent: "MUSC Storm 14",
+            isHome: false,
+            date: "Dec 12, 2026",
+            scoreUs: 4,
+            scoreThem: 3,
+            motmJersey: null,
+            motmName: "Unassigned",
+            events: [
+                {
+                    id: 1797033600009,
+                    time: "63:10",
+                    type: "opp_goal",
+                    oppName: "MUSC Storm 14",
+                    video: ""
+                },
+                {
+                    id: 1797033600008,
+                    time: "61:39",
+                    type: "goal",
+                    scorerJersey: 67,
+                    scorerName: "Fermi",
+                    assistJersey: null,
+                    assistName: null,
+                    finish: "Right Foot",
+                    phase: "Open Play",
+                    tag: "Right Foot",
+                    video: ""
+                },
+                {
+                    id: 1797033600007,
+                    time: "56:05",
+                    type: "defense",
+                    playerJersey: 4,
+                    playerName: "Logan Martens",
+                    action: "Shot Block",
+                    note: "",
+                    video: ""
+                },
+                {
+                    id: 1797033600006,
+                    time: "37:34",
+                    type: "defense",
+                    playerJersey: 1,
+                    playerName: "Haaris Nathoo",
+                    action: "Diving Goalkeeper Save",
+                    note: "",
+                    video: ""
+                },
+                {
+                    id: 1797033600005,
+                    time: "30:40",
+                    type: "opp_goal",
+                    oppName: "MUSC Storm 14",
+                    video: ""
+                },
+                {
+                    id: 1797033600004,
+                    time: "21:01",
+                    type: "goal",
+                    scorerJersey: 5,
+                    scorerName: "Elijah Amoako",
+                    assistJersey: 1,
+                    assistName: "Haaris Nathoo",
+                    finish: "Right Foot",
+                    phase: "Open Play",
+                    tag: "Right Foot",
+                    video: ""
+                },
+                {
+                    id: 1797033600003,
+                    time: "19:53",
+                    type: "goal",
+                    scorerJersey: 70,
+                    scorerName: "Esteban Bazurto",
+                    assistJersey: null,
+                    assistName: null,
+                    finish: "Left Foot",
+                    phase: "Open Play",
+                    tag: "Left Foot",
+                    video: ""
+                },
+                {
+                    id: 1797033600002,
+                    time: "07:04",
+                    type: "opp_goal",
+                    oppName: "MUSC Storm 14",
+                    video: ""
+                },
+                {
+                    id: 1797033600001,
+                    time: "03:38",
+                    type: "goal",
+                    scorerJersey: 5,
+                    scorerName: "Elijah Amoako",
+                    assistJersey: 58,
+                    assistName: "Harrison Locke",
+                    finish: "Right Foot",
+                    phase: "Open Play",
+                    tag: "Right Foot",
+                    video: ""
+                }
+            ],
+            stats: {
+                shotsUs: 4,
+                shotsThem: 3,
+                sotUs: 4,
+                sotThem: 3,
+                savesUs: 1,
+                savesThem: 0,
+                cornersUs: 0,
+                cornersThem: 0
+            }
+        }
+    },
+    {
+        recoveryKey: "albion14_2026_11_28_calglen",
+        matchTerms: { opponent: "calglen", date: "nov 28" },
+        match: {
+            id: 1795824000000,
+            opponent: "CalGlen Royals 14",
+            isHome: true,
+            date: "Nov 28, 2026",
+            scoreUs: 2,
+            scoreThem: 6,
+            motmJersey: null,
+            motmName: "Unassigned",
+            events: [
+                {
+                    id: 1795824000008,
+                    time: "60:00",
+                    type: "opp_goal",
+                    oppName: "CalGlen Royals 14",
+                    video: ""
+                },
+                {
+                    id: 1795824000007,
+                    time: "55:00",
+                    type: "opp_goal",
+                    oppName: "CalGlen Royals 14",
+                    video: ""
+                },
+                {
+                    id: 1795824000006,
+                    time: "48:00",
+                    type: "goal",
+                    scorerJersey: 70,
+                    scorerName: "Esteban Bazurto",
+                    assistJersey: 52,
+                    assistName: "Sam Campbell",
+                    finish: "Right Foot",
+                    phase: "Open Play",
+                    tag: "Right Foot",
+                    video: ""
+                },
+                {
+                    id: 1795824000005,
+                    time: "42:00",
+                    type: "opp_goal",
+                    oppName: "CalGlen Royals 14",
+                    video: ""
+                },
+                {
+                    id: 1795824000004,
+                    time: "34:00",
+                    type: "opp_goal",
+                    oppName: "CalGlen Royals 14",
+                    video: ""
+                },
+                {
+                    id: 1795824000003,
+                    time: "26:00",
+                    type: "opp_goal",
+                    oppName: "CalGlen Royals 14",
+                    video: ""
+                },
+                {
+                    id: 1795824000002,
+                    time: "20:00",
+                    type: "opp_goal",
+                    oppName: "CalGlen Royals 14",
+                    video: ""
+                },
+                {
+                    id: 1795824000001,
+                    time: "13:00",
+                    type: "goal",
+                    scorerJersey: 22,
+                    scorerName: "Yazed (Zezo) Manasrah",
+                    assistJersey: null,
+                    assistName: null,
+                    finish: "Right Foot",
+                    phase: "Free Kick",
+                    tag: "Free Kick",
+                    video: ""
+                }
+            ],
+            stats: {
+                shotsUs: 2,
+                shotsThem: 6,
+                sotUs: 2,
+                sotThem: 6,
+                savesUs: 0,
+                savesThem: 0,
+                cornersUs: 0,
+                cornersThem: 0
+            }
+        }
+    }
+];
+
 const ALBION14_PAST_MATCHES_SEED = [
+    ...ALBION14_RECOVERED_MATCHES.map(entry => entry.match),
     {
         id: 1792877536561,
         opponent: "CWFC B2014 Green",
@@ -517,6 +735,62 @@ function getMatchById(matchId) {
 
 let needsInitialHistoryCloudSync = false;
 let hasSyncedSeededHistoryToFirestore = false;
+let hasPushedAlbion14RecoveryToFirestore = false;
+
+function parseHistoryMatchTimestamp(match) {
+    if (!match || typeof match !== 'object') return 0;
+    if (match.date) {
+        const cleaned = String(match.date).replace(/^[A-Za-z]+,\s*/, '').trim();
+        const ts = Date.parse(cleaned);
+        if (!Number.isNaN(ts)) return ts;
+    }
+    return Number(match.id) || 0;
+}
+
+function mergeRecoveredAlbion14Matches(state) {
+    if (CURRENT_TEAM_ID !== 'albion14' || !state || typeof state !== 'object') {
+        return false;
+    }
+    if (!Array.isArray(state.history)) {
+        state.history = [];
+    }
+    const existingKeys = new Set(Array.isArray(state.recoveredMatchIds) ? state.recoveredMatchIds : []);
+    let changed = false;
+    let insertedAny = false;
+
+    ALBION14_RECOVERED_MATCHES.forEach(entry => {
+        if (existingKeys.has(entry.recoveryKey)) return;
+
+        const alreadyPresent = state.history.some(m => {
+            if (!m || typeof m !== 'object') return false;
+            if (m.id === entry.match.id) return true;
+            const opp = String(m.opponent || '').toLowerCase();
+            const dt = String(m.date || '').toLowerCase();
+            return opp.includes(entry.matchTerms.opponent) && dt.includes(entry.matchTerms.date);
+        });
+
+        if (!alreadyPresent) {
+            state.history.push(JSON.parse(JSON.stringify(entry.match)));
+            insertedAny = true;
+        }
+        existingKeys.add(entry.recoveryKey);
+        changed = true;
+    });
+
+    if (insertedAny) {
+        state.history.sort((a, b) => {
+            const diff = parseHistoryMatchTimestamp(b) - parseHistoryMatchTimestamp(a);
+            if (diff !== 0) return diff;
+            return (Number(b?.id) || 0) - (Number(a?.id) || 0);
+        });
+    }
+
+    if (changed || !Array.isArray(state.recoveredMatchIds)) {
+        state.recoveredMatchIds = Array.from(existingKeys);
+    }
+
+    return changed;
+}
 
 export let matchState = (() => {
     const labels = getActiveTeamLabels();
@@ -576,6 +850,7 @@ export let matchState = (() => {
         state.guestPlayers = [];
     }
     ensureStatsObj(state);
+    mergeRecoveredAlbion14Matches(state);
     migratePlayerNames(state);
     try {
         localStorage.setItem(getTeamStorageKey('match_state'), JSON.stringify(state));
@@ -617,8 +892,20 @@ let pendingArchivePromptCtx = null; // { trigger, nextOpponent, nextMatchDate, a
 let dismissedArchivePromptFingerprint = null;
 
 export function updateMatchState(newState) {
-    matchState = migratePlayerNames({ ...matchState, ...newState });
+    const incomingRecoveredIds = Array.isArray(newState?.recoveredMatchIds)
+        ? [...newState.recoveredMatchIds]
+        : [];
+    matchState = migratePlayerNames({ ...matchState, ...newState, recoveredMatchIds: incomingRecoveredIds });
     ensureStatsObj(matchState);
+
+    if (CURRENT_TEAM_ID === 'albion14') {
+        const recoveredChanged = mergeRecoveredAlbion14Matches(matchState);
+        if (recoveredChanged && !hasPushedAlbion14RecoveryToFirestore) {
+            hasPushedAlbion14RecoveryToFirestore = true;
+            saveMatchStateToFirestore();
+        }
+    }
+
     if (
         CURRENT_TEAM_ID === 'alliance11' &&
         (!Array.isArray(matchState.history) || matchState.history.length === 0)
