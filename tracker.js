@@ -613,6 +613,8 @@ let currentEditingEventId = null;
 let currentEditMatchId = null;
 let activeReviewMatchId = undefined; // undefined = closed, null = live match, number = archived match ID
 let activeEventDetailCtx = null; // { matchId: null|number, eventId: number|null, eventType: string, isNew: boolean }
+let pendingArchivePromptCtx = null; // { trigger, nextOpponent, nextMatchDate, afterAction }
+let dismissedArchivePromptFingerprint = null;
 
 export function updateMatchState(newState) {
     matchState = migratePlayerNames({ ...matchState, ...newState });
@@ -1363,18 +1365,265 @@ export function deleteMatchEvent(id, leagueStandings, scheduleEvents, onUpdate) 
     if (typeof onUpdate === 'function') onUpdate();
 }
 
+function formatIsoToArchiveDate(isoStr) {
+    if (!isoStr || typeof isoStr !== 'string') {
+        return new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    const m = isoStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+        const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        if (!isNaN(d.getTime())) {
+            return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+    }
+    return isoStr.trim();
+}
+
+function toLocalIsoDate(dateObj) {
+    const d = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+function resolveDefaultArchiveIsoDate() {
+    if (matchState.matchDate && typeof matchState.matchDate === 'string') {
+        const cleaned = matchState.matchDate.replace(/^[A-Za-z]+,\s*/, '').trim();
+        const parsed = new Date(cleaned);
+        if (!isNaN(parsed.getTime())) {
+            return toLocalIsoDate(parsed);
+        }
+    }
+    if (typeof matchState.updatedAt === 'number' && matchState.updatedAt > 0) {
+        const parsed = new Date(matchState.updatedAt);
+        if (!isNaN(parsed.getTime())) {
+            return toLocalIsoDate(parsed);
+        }
+    }
+    return toLocalIsoDate(new Date());
+}
+
+function getActiveMatchFingerprint() {
+    const st = ensureStatsObj(matchState);
+    const statSum = st.shotsUs + st.shotsThem + st.sotUs + st.sotThem + st.savesUs + st.savesThem + st.cornersUs + st.cornersThem;
+    return [
+        matchState.opponentName || '',
+        matchState.scoreUs || 0,
+        matchState.scoreThem || 0,
+        (matchState.events || []).length,
+        matchState.period || '',
+        matchState.isFinal ? '1' : '0',
+        statSum
+    ].join('|');
+}
+
+export function hasUnarchivedMatchData() {
+    if (!matchState || typeof matchState !== 'object') return false;
+    if ((Number(matchState.scoreUs) || 0) > 0 || (Number(matchState.scoreThem) || 0) > 0) return true;
+    if (Array.isArray(matchState.events) && matchState.events.length > 0) return true;
+    if ((Number(matchState.timerSeconds) || 0) > 0) return true;
+    if (matchState.isFinal || matchState.period === 'Full Time') return true;
+    const st = ensureStatsObj(matchState);
+    const anyStat = (st.shotsUs || 0) + (st.shotsThem || 0) + (st.sotUs || 0) + (st.sotThem || 0) +
+        (st.savesUs || 0) + (st.savesThem || 0) + (st.cornersUs || 0) + (st.cornersThem || 0);
+    if (anyStat > 0) return true;
+    const pkUs = matchState.shootout?.usKicks?.length || 0;
+    const pkThem = matchState.shootout?.themKicks?.length || 0;
+    return pkUs > 0 || pkThem > 0;
+}
+
+export function isPreviousMatchStaleOrFinal() {
+    if (!hasUnarchivedMatchData()) return false;
+    if (matchState.isFinal || matchState.period === 'Full Time') return true;
+    if (typeof matchState.updatedAt === 'number' && matchState.updatedAt > 0) {
+        const updatedIso = toLocalIsoDate(new Date(matchState.updatedAt));
+        const todayIso = toLocalIsoDate(new Date());
+        if (updatedIso < todayIso) return true;
+    }
+    return false;
+}
+
+export function openArchiveMatchPrompt(options = {}) {
+    const modal = document.getElementById('archive-previous-match-modal');
+    if (!modal) return;
+
+    const trigger = options.trigger || 'manual_archive';
+    const nextOpponent = options.nextOpponent || null;
+    const nextMatchDate = options.nextMatchDate || null;
+    const afterAction = typeof options.afterAction === 'function' ? options.afterAction : null;
+
+    pendingArchivePromptCtx = { trigger, nextOpponent, nextMatchDate, afterAction };
+
+    const { teamName } = getActiveTeamLabels();
+    const titleEl = document.getElementById('archive-prompt-title');
+    const subEl = document.getElementById('archive-prompt-subtitle');
+    const periodEl = document.getElementById('archive-prompt-period');
+    const matchupEl = document.getElementById('archive-prompt-matchup');
+    const scoreEl = document.getElementById('archive-prompt-score');
+    const metaEl = document.getElementById('archive-prompt-meta');
+    const nextBanner = document.getElementById('archive-prompt-next-banner');
+    const nextOppEl = document.getElementById('archive-prompt-next-opponent');
+    const dateInput = document.getElementById('archive-prompt-date');
+    const confirmLabel = document.getElementById('archive-prompt-confirm-label');
+    const discardBtn = document.getElementById('btn-archive-prompt-discard');
+
+    if (titleEl && subEl) {
+        if (trigger === 'schedule') {
+            titleEl.textContent = 'Archive Previous Match First?';
+            subEl.textContent = 'The Live Tracker still has results from your last game. Archive it to Past Matches before loading the new fixture.';
+        } else if (trigger === 'reset') {
+            titleEl.textContent = 'Save Match Before Resetting?';
+            subEl.textContent = 'Resetting will clear the current score, events, and stats. Archive it first so you don\'t lose the game record.';
+        } else if (trigger === 'pregame') {
+            titleEl.textContent = 'Previous Match Still Loaded';
+            subEl.textContent = 'Archive your previous match to Past Matches before starting Pre-Game for a new fixture.';
+        } else if (trigger === 'manual_archive') {
+            titleEl.textContent = 'Archive Match to Past Results';
+            subEl.textContent = 'Confirm the match date below to save this game to Past Matches and reset the Live Tracker to 0 - 0.';
+        } else {
+            titleEl.textContent = 'Unarchived Match Still Open';
+            subEl.textContent = 'Results from your previous game are still loaded in the Live Tracker. Archive it now to start with a fresh match.';
+        }
+    }
+
+    if (periodEl) {
+        periodEl.textContent = matchState.isFinal ? 'Full Time' : (matchState.period || '1st Half');
+    }
+    if (matchupEl) {
+        matchupEl.textContent = `${teamName} vs ${matchState.opponentName || 'Opponent'}`;
+    }
+    if (scoreEl) {
+        scoreEl.textContent = `${matchState.scoreUs ?? 0} - ${matchState.scoreThem ?? 0}`;
+    }
+    if (metaEl) {
+        const allPlayers = getAllRosterPlayers(matchState);
+        const motmP = allPlayers.find(p => p.jersey === matchState.motmJersey);
+        const evCount = Array.isArray(matchState.events) ? matchState.events.length : 0;
+        const motmPart = motmP ? ` • MOTM: ${motmP.name}` : '';
+        metaEl.textContent = `Clock: ${formatTimer(matchState.timerSeconds || 0)} • ${evCount} event${evCount === 1 ? '' : 's'} logged${motmPart}`;
+    }
+
+    if (nextBanner && nextOppEl) {
+        if (nextOpponent) {
+            nextOppEl.textContent = nextOpponent;
+            nextBanner.classList.remove('hidden');
+        } else {
+            nextBanner.classList.add('hidden');
+        }
+    }
+
+    if (dateInput) {
+        dateInput.value = resolveDefaultArchiveIsoDate();
+    }
+
+    if (confirmLabel) {
+        confirmLabel.textContent = nextOpponent
+            ? `Archive Previous & Start vs ${nextOpponent}`
+            : 'Archive Previous Match & Start Fresh';
+    }
+
+    if (discardBtn) {
+        discardBtn.classList.toggle('hidden', trigger === 'manual_archive');
+    }
+
+    modal.classList.remove('hidden');
+}
+
+export function closeArchiveMatchPrompt(markDismissed = false) {
+    const modal = document.getElementById('archive-previous-match-modal');
+    if (modal) modal.classList.add('hidden');
+    if (markDismissed && pendingArchivePromptCtx?.trigger === 'tracker_open') {
+        dismissedArchivePromptFingerprint = getActiveMatchFingerprint();
+    }
+    pendingArchivePromptCtx = null;
+}
+
+export function confirmArchiveAndStartFresh(leagueStandings, scheduleEvents, onUpdate) {
+    const ctx = pendingArchivePromptCtx || {};
+    const dateInput = document.getElementById('archive-prompt-date');
+    const chosenDate = dateInput?.value ? formatIsoToArchiveDate(dateInput.value) : null;
+    const nextPeriod = (ctx.nextOpponent || ctx.trigger === 'pregame') ? 'Pre-Game' : '1st Half';
+
+    archiveMatchToHistory(leagueStandings, scheduleEvents, null, {
+        matchDateOverride: chosenDate,
+        nextOpponent: ctx.nextOpponent || null,
+        nextMatchDate: ctx.nextMatchDate || null,
+        nextPeriod
+    });
+
+    dismissedArchivePromptFingerprint = null;
+    const afterAction = ctx.afterAction;
+    closeArchiveMatchPrompt(false);
+    if (typeof onUpdate === 'function') onUpdate();
+    if (typeof afterAction === 'function') afterAction();
+}
+
+export function confirmDiscardAndStartFresh(leagueStandings, scheduleEvents, onUpdate) {
+    const ctx = pendingArchivePromptCtx || {};
+    const nextPeriod = (ctx.nextOpponent || ctx.trigger === 'pregame') ? 'Pre-Game' : '1st Half';
+
+    resetNewMatch(leagueStandings, scheduleEvents, null, {
+        nextOpponent: ctx.nextOpponent || null,
+        nextMatchDate: ctx.nextMatchDate || null,
+        nextPeriod
+    });
+
+    dismissedArchivePromptFingerprint = null;
+    const afterAction = ctx.afterAction;
+    closeArchiveMatchPrompt(false);
+    if (typeof onUpdate === 'function') onUpdate();
+    if (typeof afterAction === 'function') afterAction();
+}
+
+export function startMatchFromScheduleFlow(opp, eventDate, leagueStandings, scheduleEvents, onUpdate) {
+    const nextOpponent = (opp || 'Opponent').trim();
+    const nextMatchDate = eventDate || null;
+
+    if (hasUnarchivedMatchData()) {
+        openArchiveMatchPrompt({
+            trigger: 'schedule',
+            nextOpponent,
+            nextMatchDate
+        });
+        return;
+    }
+
+    matchState.opponentName = nextOpponent;
+    matchState.matchDate = nextMatchDate;
+    matchState.period = 'Pre-Game';
+    matchState.isFinal = false;
+    matchState.updatedAt = Date.now();
+    savePersistentData(matchState, leagueStandings, scheduleEvents);
+    if (typeof onUpdate === 'function') onUpdate();
+}
+
+export function maybePromptArchiveOnTrackerVisit(isCoachMode) {
+    if (!isCoachMode) return;
+    if (!isPreviousMatchStaleOrFinal()) return;
+    const fp = getActiveMatchFingerprint();
+    if (dismissedArchivePromptFingerprint === fp) return;
+    const modal = document.getElementById('archive-previous-match-modal');
+    if (modal && !modal.classList.contains('hidden')) return;
+    openArchiveMatchPrompt({ trigger: 'tracker_open' });
+}
+
 // Archive Match
-export function archiveMatchToHistory(leagueStandings, scheduleEvents, onUpdate) {
+export function archiveMatchToHistory(leagueStandings, scheduleEvents, onUpdate, opts = {}) {
     const allPlayers = getAllRosterPlayers(matchState);
     const motmP = allPlayers.find(p => p.jersey === matchState.motmJersey);
     const archivedShootout = matchState.shootout && (matchState.shootout.active || matchState.shootout.usKicks?.length || matchState.shootout.themKicks?.length)
         ? JSON.parse(JSON.stringify(matchState.shootout))
         : null;
 
+    const archiveDate = opts.matchDateOverride
+        || (matchState.matchDate ? formatIsoToArchiveDate(matchState.matchDate.replace(/^[A-Za-z]+,\s*/, '')) : null)
+        || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
     matchState.history.unshift({
         id: Date.now(),
         opponent: matchState.opponentName || 'Opponent',
-        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        date: archiveDate,
         scoreUs: matchState.scoreUs,
         scoreThem: matchState.scoreThem,
         motmJersey: matchState.motmJersey,
@@ -1384,16 +1633,21 @@ export function archiveMatchToHistory(leagueStandings, scheduleEvents, onUpdate)
         shootout: archivedShootout
     });
 
+    if (opts.nextOpponent) {
+        matchState.opponentName = opts.nextOpponent;
+    }
+    matchState.matchDate = opts.nextMatchDate || null;
     matchState.scoreUs = 0;
     matchState.scoreThem = 0;
     matchState.timerSeconds = 0;
     matchState.timerRunning = false;
-    matchState.period = "1st Half";
+    matchState.period = opts.nextPeriod || "1st Half";
     matchState.isFinal = false;
     matchState.motmJersey = null;
     matchState.events = [];
     matchState.shootout = { active: false, usKicks: [], themKicks: [] };
     matchState.stats = createEmptyStats();
+    matchState.updatedAt = Date.now();
 
     pauseTimer();
     savePersistentData(matchState, leagueStandings, scheduleEvents);
@@ -1401,17 +1655,22 @@ export function archiveMatchToHistory(leagueStandings, scheduleEvents, onUpdate)
 }
 
 // Reset Match
-export function resetNewMatch(leagueStandings, scheduleEvents, onUpdate) {
+export function resetNewMatch(leagueStandings, scheduleEvents, onUpdate, opts = {}) {
+    if (opts.nextOpponent) {
+        matchState.opponentName = opts.nextOpponent;
+    }
+    matchState.matchDate = opts.nextMatchDate || null;
     matchState.scoreUs = 0;
     matchState.scoreThem = 0;
     matchState.timerSeconds = 0;
     matchState.timerRunning = false;
-    matchState.period = "1st Half";
+    matchState.period = opts.nextPeriod || "1st Half";
     matchState.isFinal = false;
     matchState.motmJersey = null;
     matchState.events = [];
     matchState.shootout = { active: false, usKicks: [], themKicks: [] };
     matchState.stats = createEmptyStats();
+    matchState.updatedAt = Date.now();
 
     pauseTimer();
     savePersistentData(matchState, leagueStandings, scheduleEvents);

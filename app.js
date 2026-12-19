@@ -85,7 +85,15 @@ import {
     confirmDefensiveStop, 
     deleteMatchEvent, 
     archiveMatchToHistory, 
-    resetNewMatch, 
+    resetNewMatch,
+    hasUnarchivedMatchData,
+    isPreviousMatchStaleOrFinal,
+    openArchiveMatchPrompt,
+    closeArchiveMatchPrompt,
+    confirmArchiveAndStartFresh,
+    confirmDiscardAndStartFresh,
+    startMatchFromScheduleFlow,
+    maybePromptArchiveOnTrackerVisit,
     openEditMatchModal, 
     closeEditMatchModal, 
     saveEditedMatch, 
@@ -281,7 +289,7 @@ export function updateAllViews() {
 }
 
 // Tab Switching Logic
-export function switchTab(tabName) {
+export function switchTab(tabName, options = {}) {
     currentTab = tabName;
     ['roster', 'tracker', 'schedule', 'standings', 'leaderboard'].forEach(t => {
         const view = document.getElementById(`view-${t}`);
@@ -312,6 +320,9 @@ export function switchTab(tabName) {
         renderStatsComparison();
         renderShootout();
         renderPastMatches(isCoachMode);
+        if (!options.skipArchivePrompt) {
+            maybePromptArchiveOnTrackerVisit(isCoachMode);
+        }
     }
 }
 
@@ -436,8 +447,10 @@ export function updateModeToggleButton() {
 
     const editLiveOppBtn = document.getElementById('btn-edit-live-opponent');
     const editLiveOppBox = document.getElementById('edit-live-opponent-box');
+    const finalBannerArchiveBtn = document.getElementById('btn-final-banner-archive');
     if (editLiveOppBtn) editLiveOppBtn.classList.toggle('hidden', !isCoachMode);
     if (!isCoachMode && editLiveOppBox) editLiveOppBox.classList.add('hidden');
+    if (finalBannerArchiveBtn) finalBannerArchiveBtn.classList.toggle('hidden', !isCoachMode);
 }
 
 export function toggleCoachMode() {
@@ -491,8 +504,17 @@ export function submitCoachPin(event) {
             act();
         } else if (pendingCoachAction === 'openPreGameRosterModal') {
             pendingCoachAction = null;
-            setMatchPeriod('Pre-Game', leagueStandings, scheduleEvents);
-            openPreGameRosterModal();
+            if (isPreviousMatchStaleOrFinal()) {
+                openArchiveMatchPrompt({
+                    trigger: 'pregame',
+                    afterAction: () => openPreGameRosterModal()
+                });
+            } else {
+                setMatchPeriod('Pre-Game', leagueStandings, scheduleEvents);
+                openPreGameRosterModal();
+            }
+        } else if (currentTab === 'tracker') {
+            maybePromptArchiveOnTrackerVisit(true);
         }
     } else {
         if (err) err.classList.remove('hidden');
@@ -641,6 +663,13 @@ export function handlePreGameButtonClick() {
     if (!isCoachMode) {
         pendingCoachAction = 'openPreGameRosterModal';
         openCoachPinModal();
+        return;
+    }
+    if (isPreviousMatchStaleOrFinal()) {
+        openArchiveMatchPrompt({
+            trigger: 'pregame',
+            afterAction: () => openPreGameRosterModal()
+        });
         return;
     }
     setMatchPeriod('Pre-Game', leagueStandings, scheduleEvents);
@@ -883,6 +912,27 @@ window.confirmDefensiveStop = (e) => confirmDefensiveStop(e, leagueStandings, sc
 window.deleteMatchEvent = (id) => deleteMatchEvent(id, leagueStandings, scheduleEvents, updateAllViews);
 window.archiveMatchToHistory = () => archiveMatchToHistory(leagueStandings, scheduleEvents, updateAllViews);
 window.resetNewMatch = () => resetNewMatch(leagueStandings, scheduleEvents, updateAllViews);
+window.requestArchiveMatch = () => {
+    if (!isCoachMode) {
+        openCoachPinModal(() => window.requestArchiveMatch());
+        return;
+    }
+    openArchiveMatchPrompt({ trigger: 'manual_archive' });
+};
+window.requestResetNewMatch = () => {
+    if (!isCoachMode) {
+        openCoachPinModal(() => window.requestResetNewMatch());
+        return;
+    }
+    if (hasUnarchivedMatchData()) {
+        openArchiveMatchPrompt({ trigger: 'reset' });
+    } else {
+        resetNewMatch(leagueStandings, scheduleEvents, updateAllViews);
+    }
+};
+window.closeArchiveMatchPrompt = closeArchiveMatchPrompt;
+window.confirmArchiveAndStartFresh = () => confirmArchiveAndStartFresh(leagueStandings, scheduleEvents, updateAllViews);
+window.confirmDiscardAndStartFresh = () => confirmDiscardAndStartFresh(leagueStandings, scheduleEvents, updateAllViews);
 
 window.openEditMatchModal = openEditMatchModal;
 window.closeEditMatchModal = closeEditMatchModal;
@@ -932,11 +982,9 @@ window.closeVideoClipModal = closeVideoClipModal;
 // Schedule window bindings
 window.filterSchedule = (type) => filterSchedule(type, leagueStandings, isCoachMode);
 window.togglePastEventsSchedule = () => togglePastEventsSchedule(leagueStandings, isCoachMode);
-window.startMatchFromSchedule = (opp) => {
-    matchState.opponentName = opp || 'Opponent';
-    const oppNameDisplay = document.getElementById('opponent-name-display');
-    if (oppNameDisplay) oppNameDisplay.textContent = matchState.opponentName;
-    switchTab('tracker');
+window.startMatchFromSchedule = (opp, eventDate = null) => {
+    switchTab('tracker', { skipArchivePrompt: true });
+    startMatchFromScheduleFlow(opp, eventDate, leagueStandings, scheduleEvents, updateAllViews);
 };
 window.openAddEventModal = openAddEventModal;
 window.openEditEventModal = openEditEventModal;
@@ -1374,6 +1422,9 @@ function onAppInit() {
             if (data) {
                 updateMatchState(data);
                 updateAllViews();
+                if (currentTab === 'tracker') {
+                    maybePromptArchiveOnTrackerVisit(isCoachMode);
+                }
             }
         },
         onMatchCenterEmpty: () => {

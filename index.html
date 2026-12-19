@@ -229,7 +229,10 @@
                         <span class="text-[10px] font-black uppercase tracking-wider text-emerald-200">Official Result</span>
                         <h4 id="final-banner-result-text" class="text-sm font-extrabold">FINAL SCORE</h4>
                     </div>
-                    <div class="flex items-center space-x-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="btn-final-banner-archive" onclick="window.requestArchiveMatch()" class="hidden px-3 py-1 rounded-xl bg-white hover:bg-blue-50 text-zinc-950 text-xs font-black transition shadow">
+                            📦 Archive &amp; Start New Match
+                        </button>
                         <button type="button" onclick="window.openMatchReviewModal(null)" class="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-black transition shadow">
                             📋 Full Match Review
                         </button>
@@ -487,10 +490,10 @@
                         <p class="text-[11px] text-zinc-400 mt-0.5">Tap any event to inspect all details or modify in Coach Mode.</p>
                     </div>
                     <div id="match-archive-controls" class="flex items-center space-x-2">
-                        <button type="button" onclick="archiveMatchToHistory()" class="px-3 py-1 rounded-lg bg-blue-900/60 hover:bg-blue-800 border border-blue-400/40 text-xs font-bold text-blue-200">
+                        <button type="button" onclick="window.requestArchiveMatch()" class="px-3 py-1 rounded-lg bg-blue-900/60 hover:bg-blue-800 border border-blue-400/40 text-xs font-bold text-blue-200 transition">
                             <span id="btn-end-match-label">End Match</span>
                         </button>
-                        <button type="button" onclick="resetNewMatch()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-400">
+                        <button type="button" onclick="window.requestResetNewMatch()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-400 transition">
                             Reset New Match
                         </button>
                     </div>
@@ -729,6 +732,61 @@
                     <button type="submit" class="flex-1 py-2 rounded-xl bg-[var(--accent-gold)] hover:brightness-110 text-xs font-black text-zinc-950 shadow">Unlock</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Archive Previous Match / Start Fresh Prompt Modal -->
+    <div id="archive-previous-match-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-[65] flex items-center justify-center p-4 hidden" onclick="window.closeArchiveMatchPrompt(true)">
+        <div class="max-w-md w-full bg-zinc-900 border border-amber-500/40 rounded-3xl p-6 shadow-2xl space-y-4" onclick="event.stopPropagation()">
+            <div class="flex items-start justify-between gap-3 border-b border-zinc-800 pb-3">
+                <div class="flex items-start space-x-2.5">
+                    <span class="w-9 h-9 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-lg flex-shrink-0">📦</span>
+                    <div>
+                        <h3 id="archive-prompt-title" class="text-base font-black text-white">Unarchived Match Detected</h3>
+                        <p id="archive-prompt-subtitle" class="text-xs text-zinc-400 mt-0.5 leading-relaxed">Save the previous game to Past Matches before loading a fresh tracker.</p>
+                    </div>
+                </div>
+                <button type="button" onclick="window.closeArchiveMatchPrompt(true)" class="text-zinc-400 hover:text-white text-xl font-bold leading-none px-1">&times;</button>
+            </div>
+
+            <!-- Previous Match Summary Card -->
+            <div class="p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2">
+                <div class="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
+                    <span class="text-amber-400">Currently Loaded in Live Tracker</span>
+                    <span id="archive-prompt-period" class="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300">Full Time</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <p id="archive-prompt-matchup" class="text-sm font-black text-white truncate">Team vs Opponent</p>
+                    <span id="archive-prompt-score" class="text-lg font-black font-mono text-amber-400 flex-shrink-0">0 - 0</span>
+                </div>
+                <p id="archive-prompt-meta" class="text-[11px] text-zinc-400">Clock: 00:00 • 0 events recorded</p>
+            </div>
+
+            <!-- Next Match Notice (when triggered from Schedule) -->
+            <div id="archive-prompt-next-banner" class="hidden px-3.5 py-2.5 rounded-xl bg-blue-950/60 border border-blue-500/40 text-xs text-blue-200 flex items-center justify-between gap-2">
+                <span>Next Match Ready:</span>
+                <strong id="archive-prompt-next-opponent" class="text-white font-extrabold truncate"></strong>
+            </div>
+
+            <!-- Editable Archive Date -->
+            <div class="space-y-1">
+                <label for="archive-prompt-date" class="block text-[11px] font-bold text-zinc-400">Match Date to Record in Past Matches</label>
+                <input type="date" id="archive-prompt-date" class="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-blue-500">
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="space-y-2 pt-2 border-t border-zinc-800">
+                <button type="button" id="btn-archive-prompt-confirm" onclick="window.confirmArchiveAndStartFresh()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-lg transition active:scale-98 flex items-center justify-center space-x-1.5">
+                    <span>📦</span>
+                    <span id="archive-prompt-confirm-label">Archive Previous Match &amp; Start Fresh</span>
+                </button>
+                <button type="button" id="btn-archive-prompt-discard" onclick="window.confirmDiscardAndStartFresh()" class="w-full py-2 px-4 rounded-xl bg-rose-950/70 hover:bg-rose-900/90 border border-rose-500/40 text-rose-200 text-xs font-bold transition">
+                    🗑️ Discard Previous Match &amp; Start Fresh (Don't Save)
+                </button>
+                <button type="button" onclick="window.closeArchiveMatchPrompt(true)" class="w-full py-2 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold transition">
+                    Keep Viewing Current Match
+                </button>
+            </div>
         </div>
     </div>
 

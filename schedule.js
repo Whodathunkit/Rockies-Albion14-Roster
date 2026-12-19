@@ -474,11 +474,14 @@ export function renderSchedule(leagueStandings, isCoachMode) {
                             <span>👕</span>
                             <span class="font-extrabold">${ev.jerseyKit}</span>
                         </span>
-                        ${isGame && isCoachMode ? `
-                            <button type="button" onclick="window.startMatchFromSchedule('${ev.opponent}')" class="px-3.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow active:scale-95 transition flex items-center space-x-1">
+                        ${isGame && isCoachMode ? (() => {
+                            const safeOpp = String(ev.opponent || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                            const safeDate = String(ev.date || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                            return `
+                            <button type="button" onclick="window.startMatchFromSchedule('${safeOpp}', '${safeDate}')" class="px-3.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow active:scale-95 transition flex items-center space-x-1">
                                 <span>⚡ Start in Tracker</span>
-                            </button>
-                        ` : ''}
+                            </button>`;
+                        })() : ''}
                     </div>
                 </div>
 
